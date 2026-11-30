@@ -2,6 +2,8 @@ package io.opentrace.core;
 
 import java.util.List;
 import java.util.Map;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -11,9 +13,9 @@ public final class Trace{
     private final NameRegistry nameRegistry;
     public final Resource resource;
 
-    public Trace(TraceId traceId, List<Span> spans, NameRegistry nameRegistry, Resource resource){
+    public Trace(TraceId traceId,List<Span> spans,NameRegistry nameRegistry,Resource resource){
         this.traceId=traceId;
-        this.spans=spans;
+        this.spans=Collections.unmodifiableList(new ArrayList<>(spans));
         this.nameRegistry=nameRegistry;
         this.resource=resource;
     }
