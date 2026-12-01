@@ -296,7 +296,17 @@ public final class OpenTrace{
         TraceState captured=current.get();
         return ()->{
             if(captured==null){
-                task.run();
+                TraceState previous=current.get();
+                current.remove();
+                try{
+                    task.run();
+                }finally{
+                    if(previous==null){
+                        current.remove();
+                    }else{
+                        current.set(previous);
+                    }
+                }
                 return;
             }
             TraceState childState=new TraceState(captured.traceId, captured.spans, new ConcurrentHashMap<>(captured.baggage));
@@ -321,7 +331,19 @@ public final class OpenTrace{
         public <T>Supplier<T> wrapSupplier(Supplier<T> task){
         TraceState captured=current.get();
         return ()->{
-            if(captured==null){return task.get();}
+            if(captured==null){
+                TraceState previous=current.get();
+                current.remove();
+                try{
+                    return task.get();
+                }finally{
+                    if(previous==null){
+                        current.remove();
+                    }else{
+                        current.set(previous);
+                    }
+                }
+            }
             TraceState childState=new TraceState(captured.traceId, captured.spans, new ConcurrentHashMap<>(captured.baggage));
             if(!captured.stack.isEmpty()){
                 Span syntheticParent=new Span();

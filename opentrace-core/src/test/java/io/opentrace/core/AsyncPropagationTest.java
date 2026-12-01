@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Supplier;
 
 import static io.opentrace.core.TestSupport.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -107,6 +108,27 @@ class AsyncPropagationTest{
     }
 
     @Test
+    void wrappedTaskCreatedWithoutContextDoesNotInheritWorkerContext()throws Exception{
+        var tracer=tracer();
+        ExecutorService pool=Executors.newSingleThreadExecutor();
+        Runnable wrapped;
+        try{
+            wrapped=tracer.wrap(()->{
+                assertNull(tracer.currentContext());
+            });
+        }finally{}
+        try{
+            pool.submit(()->{
+                try(var root=tracer.root("worker-root")){
+                    wrapped.run();
+                }
+            }).get();
+        }finally{
+            pool.shutdown();
+        }
+    }
+
+    @Test
     void concurrentChildrenAreAllRecorded() throws Exception{
         var tracer=tracer();
         ExecutorService pool=Executors.newFixedThreadPool(8);
@@ -121,5 +143,27 @@ class AsyncPropagationTest{
         }
         pool.shutdown();
         assertEquals(201,only(tracer).spans.size());
+    }
+
+    @Test
+    void wrappedSupplierCreatedWithoutContextDoesNotInheritWorkerContext()throws Exception{
+        var tracer=tracer();
+        ExecutorService pool=Executors.newSingleThreadExecutor();
+        Supplier<OpenTraceContext> wrapped=tracer.wrapSupplier(()->tracer.currentContext());
+        try{
+            pool.submit(()->{
+                try(var root=tracer.root("worker-root")){
+                    OpenTraceContext before=tracer.currentContext();
+
+                    assertNull(wrapped.get());
+
+                    OpenTraceContext after=tracer.currentContext();
+                    assertNotNull(after);
+                    assertEquals(before.getTraceId(),after.getTraceId());
+                }
+            }).get();
+        }finally{
+            pool.shutdown();
+        }
     }
 }
