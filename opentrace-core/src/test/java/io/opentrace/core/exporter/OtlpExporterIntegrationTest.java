@@ -1,10 +1,10 @@
 package io.opentrace.core.exporter;
 
-import com.sun.net.httpserver.HttpServer;
-import io.opentrace.core.OpenTrace;
-import io.opentrace.core.processor.ExportStats;
-
-import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -13,7 +13,12 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
-import static org.junit.jupiter.api.Assertions.*;
+import org.junit.jupiter.api.Test;
+
+import com.sun.net.httpserver.HttpServer;
+
+import io.opentrace.core.OpenTrace;
+import io.opentrace.core.processor.ExportStats;
 
 class OtlpExporterIntegrationTest{
 
@@ -133,6 +138,67 @@ class OtlpExporterIntegrationTest{
         }finally{
             server.stop(0);
         }
+    }
+
+    @Test
+    void appliesReadTimeoutWhenCollectorDoesNotRespond()throws Exception{
+        HttpServer server=HttpServer.create(
+            new InetSocketAddress("127.0.0.1",0),0
+        );
+        server.createContext("/v1/traces",exchange->{
+            try{
+                Thread.sleep(1000);
+                exchange.sendResponseHeaders(200,-1);
+            }catch(InterruptedException error){
+                Thread.currentThread().interrupt();
+            }catch(IOException ignored){}
+            finally{
+                exchange.close();
+            }
+        });
+        server.start();
+        try{
+            String endpoint="http://127.0.0.1:"
+                +server.getAddress().getPort()+"/v1/traces";
+            long start=System.nanoTime();
+            IllegalStateException failure=assertThrows(
+                IllegalStateException.class,
+                ()->new OtlpExporter(endpoint,1000,200).export(List.of())
+            );
+            long elapsedMs=
+                java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(
+                    System.nanoTime()-start
+                );
+            assertEquals("OTLP export request failed",failure.getMessage());
+            assertInstanceOf(java.net.SocketTimeoutException.class,failure.getCause());
+            assertTrue(elapsedMs<900,"Export should time out before the server responds");
+        }finally{
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void rejectsNonPositiveConnectionTimeout(){
+        assertThrows(
+            IllegalArgumentException.class,
+            ()->new OtlpExporter("http://localhost:4318/v1/traces",0,1000)
+        );
+        assertThrows(
+            IllegalArgumentException.class,
+            ()->new OtlpExporter("http://localhost:4318/v1/traces",-1,1000)
+        );
+    }
+
+    @Test
+    void rejectsNonPositiveReadTimeout(){
+        assertThrows(
+            IllegalArgumentException.class,
+            ()->new OtlpExporter("http://localhost:4318/v1/traces",1000,0)
+        );
+        assertThrows(
+            IllegalArgumentException.class,
+            ()->new OtlpExporter("http://localhost:4318/v1/traces",1000,-1)
+        );
     }
 
     private HttpServer createRejectingServer(int statusCode)throws IOException{

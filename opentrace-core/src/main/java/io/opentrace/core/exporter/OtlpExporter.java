@@ -19,10 +19,30 @@ import java.util.List;
 import java.util.Map;
 
 public final class OtlpExporter implements SpanExporter{
+    private static final int DEFAULT_CONNECT_TIMEOUT_MS=5000;
+    private static final int DEFAULT_READ_TIMEOUT_MS=10000;
+
     private final String endpoint;
+    private final int connectTimeoutMs;
+    private final int readTimeoutMs;
 
     public OtlpExporter(String endpoint){
+        this(endpoint,DEFAULT_CONNECT_TIMEOUT_MS,DEFAULT_READ_TIMEOUT_MS);
+    }
+
+    public OtlpExporter(String endpoint,int connectTimeoutMs,int readTimeoutMs){
+        if(endpoint==null||endpoint.isBlank()){
+            throw new IllegalArgumentException("endpoint cannot be null or blank");
+        }
+        if(connectTimeoutMs<=0){
+            throw new IllegalArgumentException("connectTimeoutMs must be positive");
+        }
+        if(readTimeoutMs<=0){
+            throw new IllegalArgumentException("readTimeoutMs must be positive");
+        }
         this.endpoint=endpoint;
+        this.connectTimeoutMs=connectTimeoutMs;
+        this.readTimeoutMs=readTimeoutMs;
     }
 
     @Override
@@ -32,6 +52,8 @@ public final class OtlpExporter implements SpanExporter{
             String payload=buildPayload(traces);
             URL url=new URL(endpoint);
             conn=(HttpURLConnection)url.openConnection();
+            conn.setConnectTimeout(connectTimeoutMs);
+            conn.setReadTimeout(readTimeoutMs);
             conn.setRequestMethod("POST");
             conn.setDoOutput(true);
             conn.setRequestProperty("Content-Type","application/json");
@@ -39,13 +61,16 @@ public final class OtlpExporter implements SpanExporter{
                 os.write(payload.getBytes(StandardCharsets.UTF_8));
             }
             int responseCode=conn.getResponseCode();
-            java.io.InputStream responseStream=responseCode>=400?conn.getErrorStream():conn.getInputStream();
+            java.io.InputStream responseStream=responseCode>=400
+                ?conn.getErrorStream()
+                :conn.getInputStream();
             if(responseStream!=null){
                 try(java.io.InputStream response=responseStream){
                     response.transferTo(OutputStream.nullOutputStream());
                 }
             }
-            if(responseCode<200 || responseCode>=300){
+
+            if(responseCode<200||responseCode>=300){
                 throw new IllegalStateException(
                     "OTLP export failed with HTTP status "+responseCode
                 );
@@ -62,36 +87,29 @@ public final class OtlpExporter implements SpanExporter{
     String buildPayload(List<Trace> traces){
         StringBuilder sb=new StringBuilder();
         sb.append("{\"resourceSpans\":[");
-
         boolean firstTrace=true;
         for(Trace trace:traces){
             if(!firstTrace){sb.append(",");}
             firstTrace=false;
-
             sb.append("{\"resource\":{\"attributes\":[");
             boolean firstAttribute=true;
             for(Map.Entry<String,String> attribute:trace.resource.getAttributes().entrySet()){
                 if(!firstAttribute){sb.append(",");}
                 firstAttribute=false;
-
                 sb.append("{\"key\":").append(Json.quote(attribute.getKey()));
                 sb.append(",\"value\":{\"stringValue\":")
                     .append(Json.quote(attribute.getValue())).append("}}");
             }
-
             sb.append("]},\"scopeSpans\":[");
             sb.append("{\"scope\":{\"name\":\"opentrace\"},\"spans\":[");
-
             boolean firstSpan=true;
             for(Span span:trace.spans){
                 if(!firstSpan){sb.append(",");}
                 firstSpan=false;
                 appendSpan(sb,trace,span);
             }
-
             sb.append("]}]}");
         }
-
         sb.append("]}");
         return sb.toString();
     }
@@ -99,12 +117,10 @@ public final class OtlpExporter implements SpanExporter{
     private void appendSpan(StringBuilder sb,Trace trace,Span span){
         sb.append("{\"traceId\":").append(Json.quote(trace.traceId.toHex()));
         sb.append(",\"spanId\":").append(Json.quote(SpanIds.toHex(span.getSpanId())));
-
         if(span.getParentSpanId()!=0){
             sb.append(",\"parentSpanId\":")
                 .append(Json.quote(SpanIds.toHex(span.getParentSpanId())));
         }
-
         sb.append(",\"name\":").append(Json.quote(trace.resolveName(span.getNameId())));
         sb.append(",\"kind\":1");
         sb.append(",\"startTimeUnixNano\":")
@@ -112,50 +128,42 @@ public final class OtlpExporter implements SpanExporter{
         sb.append(",\"endTimeUnixNano\":")
             .append(Json.quote(Long.toString(span.getEndEpochNanos())));
         sb.append(",\"status\":{\"code\":").append(statusCode(span.getStatus()));
-
-        if(span.getStatus()==SpanStatus.ERROR && span.getErrorMessage()!=null){
+        if(span.getStatus()==SpanStatus.ERROR&&span.getErrorMessage()!=null){
             sb.append(",\"message\":").append(Json.quote(span.getErrorMessage()));
         }
-
         sb.append("}");
-
         appendAttributes(sb,span.getAttributes());
         appendEvents(sb,span.getEvents());
         appendLinks(sb,span.getLinks());
-
         sb.append("}");
     }
 
     private void appendAttributes(StringBuilder sb,Map<String,Object> attributes){
         if(attributes.isEmpty()){return;}
-
         sb.append(",\"attributes\":[");
         boolean first=true;
-
         for(Map.Entry<String,Object> attribute:attributes.entrySet()){
             if(!first){sb.append(",");}
             first=false;
-
             sb.append("{\"key\":").append(Json.quote(attribute.getKey()));
             sb.append(",\"value\":");
             appendAnyValue(sb,attribute.getValue());
             sb.append("}");
         }
-
         sb.append("]");
     }
 
     private void appendAnyValue(StringBuilder sb,Object value){
         if(value==null){
             sb.append("{\"nullValue\":\"NULL_VALUE\"}");
-        }else if(value instanceof String || value instanceof Character){
+        }else if(value instanceof String||value instanceof Character){
             sb.append("{\"stringValue\":")
                 .append(Json.quote(value.toString())).append("}");
         }else if(value instanceof Boolean){
             sb.append("{\"boolValue\":").append(value).append("}");
-        }else if(value instanceof Byte || value instanceof Short
-            || value instanceof Integer || value instanceof Long
-            || value instanceof BigInteger){
+        }else if(value instanceof Byte||value instanceof Short
+            ||value instanceof Integer||value instanceof Long
+            ||value instanceof BigInteger){
             sb.append("{\"intValue\":")
                 .append(Json.quote(value.toString())).append("}");
         }else if(value instanceof Number){
