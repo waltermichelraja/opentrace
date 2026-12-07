@@ -13,7 +13,7 @@ public final class Trace{
     private final NameRegistry nameRegistry;
     public final Resource resource;
 
-    public Trace(TraceId traceId,List<Span> spans,NameRegistry nameRegistry,Resource resource){
+    Trace(TraceId traceId,List<Span> spans,NameRegistry nameRegistry,Resource resource){
         this.traceId=traceId;
         this.spans=Collections.unmodifiableList(new ArrayList<>(spans));
         this.nameRegistry=nameRegistry;
