@@ -1,12 +1,13 @@
 package io.opentrace.core;
 
 import java.util.List;
+import java.util.Objects;
 
 public final class TraceCollection{
     private final List<Trace> traces;
 
     public TraceCollection(List<Trace> traces){
-        this.traces=traces;
+        this.traces=List.copyOf(Objects.requireNonNull(traces,"traces"));
     }
 
     @Override
