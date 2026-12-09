@@ -117,7 +117,6 @@ public final class OpenTraceBuilder{
 
     public OpenTraceBuilder disableExporter(){
         this.exportEnabled=false;
-        this.exporter=null;
         return this;
     }
 
