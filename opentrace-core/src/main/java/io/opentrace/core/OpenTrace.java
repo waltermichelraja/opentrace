@@ -69,10 +69,20 @@ public final class OpenTrace{
 
     public void endSpan(){
         TraceState state=current.get();
-        if(state==null || state.stack.isEmpty()){return;}
+        if(state==null||state.stack.isEmpty()){return;}
         Span span=state.stack.pop();
         span.finish();
         state.spans.add(span);
+    }
+
+    void endSpan(Span target){
+        TraceState state=current.get();
+        if(state==null||target==null){return;}
+
+        if(state.stack.remove(target)){
+            target.finish();
+            state.spans.add(target);
+        }
     }
 
     public void endRoot(){

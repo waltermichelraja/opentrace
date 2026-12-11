@@ -42,7 +42,7 @@ public final class SpanScope implements AutoCloseable{
     @Override
     public void close(){
         if(closed.compareAndSet(false,true)){
-            tracer.endSpan();
+            tracer.endSpan(span);
         }
     }
 }

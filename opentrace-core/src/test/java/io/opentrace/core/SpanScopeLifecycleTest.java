@@ -77,4 +77,50 @@ class SpanScopeLifecycleTest{
             tracer.shutdown();
         }
     }
+
+    @Test
+    void closingParentScopeDoesNotCloseChildScope(){
+        var tracer=OpenTrace.builder()
+            .disableExporter()
+            .build();
+        try{
+            long rootSpanId;
+            long parentSpanId;
+            long childSpanId;
+            try(var root=tracer.root("root")){
+                rootSpanId=tracer.currentContext().getParentSpanId();
+                var parent=tracer.span("parent");
+                parentSpanId=tracer.currentContext().getParentSpanId();
+                var child=tracer.span("child");
+                childSpanId=tracer.currentContext().getParentSpanId();
+                parent.close();
+                assertEquals(
+                    childSpanId,
+                    tracer.currentContext().getParentSpanId(),
+                    "Closing the parent must leave the child as the current span"
+                );
+                child.close();
+                assertEquals(
+                    rootSpanId,
+                    tracer.currentContext().getParentSpanId(),
+                    "Closing the child must restore the root as the current span"
+                );
+            }
+            Trace trace=tracer.getTraceList().get(0);
+            Span parent=trace.spans.stream()
+                .filter(span->"parent".equals(trace.resolveName(span.getNameId())))
+                .findFirst()
+                .orElseThrow();
+            Span child=trace.spans.stream()
+                .filter(span->"child".equals(trace.resolveName(span.getNameId())))
+                .findFirst()
+                .orElseThrow();
+            assertEquals(parentSpanId,parent.getSpanId());
+            assertEquals(rootSpanId,parent.getParentSpanId());
+            assertEquals(childSpanId,child.getSpanId());
+            assertEquals(parent.getSpanId(),child.getParentSpanId());
+        }finally{
+            tracer.shutdown();
+        }
+    }
 }
