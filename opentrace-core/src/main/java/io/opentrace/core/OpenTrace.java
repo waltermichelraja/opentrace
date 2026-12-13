@@ -45,12 +45,19 @@ public final class OpenTrace{
     }
 
     public void startRoot(String name){
+        if(current.get()!=null){
+            throw new IllegalStateException("root span already active in this thread");
+        }
         if(!sampler.shouldSample()){
             current.remove();
             return;
         }
         TraceId traceId=idGenerator.nextTraceId();
-        TraceState state=new TraceState(traceId, new ConcurrentLinkedQueue<>(), new ConcurrentHashMap<>());
+        TraceState state=new TraceState(
+            traceId,
+            new ConcurrentLinkedQueue<>(),
+            new ConcurrentHashMap<>()
+        );
         current.set(state);
         startSpan(name);
     }
